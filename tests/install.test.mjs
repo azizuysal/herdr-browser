@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseOptions, installationPlan, verifyArchive, copyContents } from '../scripts/install.mjs';
+import { parseOptions, installationPlan, verifyArchive, copyContents, upgradeRuntime } from '../scripts/install.mjs';
 
 test('runtime files copy into an exclusively owned directory without overwriting existing files', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'browser-copy-test-'));
@@ -42,6 +42,38 @@ test('installation rejects existing runtime, launcher, mod or layout without cha
     fs.symlinkSync(path.join(root, 'missing'), targets.launcher);
     assert.throws(() => installationPlan(options), /Refusing to overwrite/);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('an upgrade replaces the browser and launcher together and leaves profiles in place', t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'browser-upgrade-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const options = parseOptions(['--upgrade', '--prefix', root]);
+  const stage = path.join(root, 'stage');
+  for (const folder of ['app', 'projects', 'sessions', 'stage/app']) fs.mkdirSync(path.join(root, folder), { recursive: true });
+  const profile = path.join(root, 'projects', 'saved');
+  fs.writeFileSync(profile, 'profile');
+  const before = fs.statSync(profile).ino;
+  fs.writeFileSync(path.join(root, 'runtime-lock.json'), '{"version":"0.15.3"}');
+  fs.writeFileSync(path.join(root, 'herdr-browser.mjs'), 'old launcher');
+  fs.writeFileSync(path.join(root, 'app/VERSION'), 'old browser');
+  fs.writeFileSync(path.join(stage, 'app/VERSION'), 'new browser');
+  fs.writeFileSync(path.join(stage, 'herdr-browser.mjs'), 'new launcher');
+  const session = path.join(root, 'sessions', 'active.json');
+  fs.writeFileSync(session, '{}');
+  assert.throws(() => installationPlan(options), /Close all/);
+  fs.unlinkSync(session);
+  const { runtime } = installationPlan(options);
+  assert.throws(() => upgradeRuntime(runtime, stage), { code: 'ENOENT' });
+  assert.equal(fs.readFileSync(path.join(root, 'app/VERSION'), 'utf8'), 'old browser');
+  assert.equal(fs.readFileSync(path.join(root, 'herdr-browser.mjs'), 'utf8'), 'old launcher');
+  fs.writeFileSync(path.join(stage, 'runtime-lock.json'), '{"version":"0.19.0"}');
+  upgradeRuntime(runtime, stage);
+  assert.equal(fs.readFileSync(path.join(root, 'app/VERSION'), 'utf8'), 'new browser');
+  assert.equal(fs.readFileSync(path.join(root, 'herdr-browser.mjs'), 'utf8'), 'new launcher');
+  assert.equal(fs.readFileSync(path.join(root, 'backup-0.1.0/app/VERSION'), 'utf8'), 'old browser');
+  assert.equal(fs.statSync(profile).ino, before);
+  assert.equal(fs.readFileSync(profile, 'utf8'), 'profile');
+  assert.throws(() => installationPlan(options), /Only a Herdr Browser/);
 });
 
 test('unsupported existing render settings stop installation without rewriting preferences', () => {

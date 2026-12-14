@@ -10,4 +10,4 @@ Build from `gpui-kit` View/div, `gpui-base` h_flex and Herdr's focused/spaces/ex
 
 Done when the native mod check passes; both buttons open the intended local project's browser; a private session starts empty and is cleaned on close; runtime errors are visible; and the user's existing layout and sessions remain intact.
 
-Platform: macOS on Apple Silicon. Baseline: Herdr 0.1.14 and Terminal Browser 0.15.3. Shared build, profile rules, commands and notices are documented in the repository README.
+Platform: macOS on Apple Silicon. Baseline: Herdr 0.1.14 and Terminal Browser 0.19.0. Shared build, profile rules, commands and notices are documented in the repository README.

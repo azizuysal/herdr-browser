@@ -10,4 +10,4 @@ Build a row with a 220-pixel sidebar containing Herdr's shipped spaces and agent
 
 Done when the launcher mod check passes, switching to this layout reports no Herdr errors, tab switching shows the selected browser or agent, browser input and menus work with the sidebar visible, and switching away leaves all sessions alive.
 
-Platform: macOS on Apple Silicon. Baseline: Herdr 0.1.14 and Terminal Browser 0.15.3. Shared installation, commands and notices are documented in the repository README.
+Platform: macOS on Apple Silicon. Baseline: Herdr 0.1.14 and Terminal Browser 0.19.0. Shared installation, commands and notices are documented in the repository README.

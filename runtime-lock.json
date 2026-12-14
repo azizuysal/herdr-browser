@@ -1,13 +1,14 @@
 {
-  "version": "0.15.3",
+  "version": "0.19.0",
+  "electron": "45.5.0",
   "platform": "darwin-arm64",
   "rust": "1.97.1",
   "archive": {
-    "url": "https://github.com/zenbu-labs/terminal-browser/releases/download/v0.15.3/terminal-browser-darwin-arm64.tar.gz",
-    "sha256": "11afbc1c0cc0b8d12bb5effc2e2baf08507dd32456d6e0052824c1bc30c108f0"
+    "url": "https://github.com/zenbu-labs/terminal-browser/releases/download/v0.19.0/terminal-browser-darwin-arm64.tar.gz",
+    "sha256": "ea489bb64aa1b90edbe32b263e8f7ecc9da0e0fda38e200aa7efdb3c436b6e34"
   },
   "source": {
-    "url": "https://codeload.github.com/zenbu-labs/terminal-browser/tar.gz/refs/tags/v0.15.3",
-    "sha256": "540c17ef0a11519d97a102ef09eae87fd9afaa45b53f8618dc9dac89e98cfde5"
+    "url": "https://codeload.github.com/zenbu-labs/terminal-browser/tar.gz/refs/tags/v0.19.0",
+    "sha256": "e9473d60b4c557302714dd876e38687bec286f5254cae8a9ae40a836927aed01"
   }
 }

@@ -5,32 +5,58 @@ import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { setTimeout as delay } from 'node:timers/promises';
-import { resolveProject } from '../runtime/herdr-browser.mjs';
 import path from 'node:path';
 import os from 'node:os';
 const exec = promisify(execFile);
-const base = process.env.HERDR_BROWSER_TEST_INSTALL;
-assert.ok(base && path.isAbsolute(base), 'Set HERDR_BROWSER_TEST_INSTALL to a separate installed runtime');
-assert.notEqual(fs.realpathSync(base), path.join(os.homedir(), '.local/share/herdr-browser'), 'Use a separate test installation');
+const installation = process.env.HERDR_BROWSER_TEST_INSTALL;
+assert.ok(installation && path.isAbsolute(installation), 'Set HERDR_BROWSER_TEST_INSTALL to a separate installed runtime');
+assert.notEqual(fs.realpathSync(installation), path.join(os.homedir(), '.local/share/herdr-browser'), 'Use a separate test installation');
 const launcher = process.execPath;
-const launcherArgs = [path.join(base, 'herdr-browser.mjs')];
 const nativeBin = name => fs.existsSync(path.join(os.homedir(), '.local/bin', name)) ? path.join(os.homedir(), '.local/bin', name) : name;
 const app = async (...args) => JSON.parse((await exec(nativeBin('herdr-app'), args)).stdout);
 const original = await app('status');
 const root = fs.mkdtempSync('/private/tmp/browser-isolation-');
+const base = path.join(root, 'runtime');
+const appDir = path.join(base, 'app');
+fs.mkdirSync(appDir, { recursive: true });
+for (const file of ['herdr-browser.mjs', 'settings.json', 'home.html', 'native-agent.cjs']) {
+  fs.copyFileSync(path.join(installation, file), path.join(base, file));
+}
+for (const name of fs.readdirSync(path.join(installation, 'app'))) {
+  const source = path.join(installation, 'app', name);
+  const dest = path.join(appDir, name);
+  if (name === 'bin' || name === 'cli') fs.cpSync(source, dest, { recursive: true });
+  else fs.symlinkSync(source, dest);
+}
+const cliFile = path.join(appDir, 'cli/dist/main.js');
+const cliSource = fs.readFileSync(cliFile, 'utf8');
+const browserArgs = '[electron, main2, ...argv]';
+assert.equal(cliSource.split(browserArgs).length, 2, 'Cannot isolate the test browser from the login Keychain');
+fs.writeFileSync(cliFile, cliSource.replace(browserArgs, '[electron, "--use-mock-keychain", main2, ...argv]'));
+const launcherArgs = [path.join(base, 'herdr-browser.mjs')];
 const alpha = `${root}/alpha`, beta = `${root}/beta`;
-for (const folder of [alpha, beta]) fs.mkdirSync(folder);
-const server = http.createServer((req, res) => { res.writeHead(200, {'Content-Type':'text/html'}); res.end('<!doctype html><title>Local isolation test</title><h1>Local browser test</h1><button onclick="document.body.dataset.clicked=\'yes\'">Test button</button>'); });
+for (const folder of [alpha, beta]) await exec('git', ['init', '--quiet', folder]);
+fs.writeFileSync(path.join(root, 'projects.json'), JSON.stringify({projects: [{id: 'workspace', root}]}));
+let navigationUserAgent;
+const server = http.createServer((req, res) => {
+  if (req.url === '/') navigationUserAgent = req.headers['user-agent'];
+  res.writeHead(200, {'Content-Type':'text/html'});
+  res.end('<!doctype html><title>Local isolation test</title><h1>Local browser test</h1><button onclick="document.body.dataset.clicked=\'yes\'">Test button</button>');
+});
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 const url = `http://127.0.0.1:${server.address().port}/`;
 const opened = new Map();
 async function command(project, ...args) {
-  const result = await exec(launcher, [...launcherArgs, args[0], '--project', project, ...args.slice(1)], {timeout:60000,maxBuffer:1024*1024});
+  const result = await exec(launcher, [...launcherArgs, args[0], '--project', project, ...args.slice(1)], {
+    timeout: 60000, maxBuffer: 1024*1024, env: {...process.env, HERDR_BROWSER_CONFIG_DIR: root}
+  });
   return result.stdout.trim();
 }
 async function open(project, privateMode=false) {
+  navigationUserAgent = undefined;
   const result = JSON.parse(await command(project, 'open', url, ...(privateMode ? ['--private'] : [])));
   opened.set(`${result.browser}/${result.tab}`, {project, ...result});
+  await command(project, 'action', '--browser', result.browser, '--tab', String(result.tab), '--', 'wait', '--text', 'Local browser test');
   return result;
 }
 async function close(project, browser) {
@@ -42,6 +68,13 @@ async function evaluate(project, browser, script) {
   const result = JSON.parse(raw);
   assert.equal(result.success, true, raw);
   return result.data.result;
+}
+async function verifyUserAgent(project, browser) {
+  const version = await (await fetch(`http://127.0.0.1:${browser.cdpPort}/json/version`)).json();
+  const agent = await evaluate(project, browser, 'navigator.userAgent');
+  assert.equal(agent, navigationUserAgent);
+  assert.equal(agent.match(/Chrome\/[\d.]+/)?.[0], version.Browser);
+  assert.doesNotMatch(agent, /Electron|terminal-browser/i);
 }
 async function placement(browser) {
   for (const space of (await app('ls')).spaces) {
@@ -68,6 +101,7 @@ async function moveForRegression(browser, space) {
 const state = `({cookie:document.cookie,storage:localStorage.getItem('isolation-test')})`;
 try {
   const a = await open(alpha);
+  await verifyUserAgent(alpha,a);
   assert.equal((await placement(a)).space.folder,alpha);
   assert.notEqual(a.herdr.space,original.space);
   await app('do','tab.new',JSON.stringify({name:'Routing test anchor',space:a.herdr.space,folder:alpha,argv:['/bin/cat']}));
@@ -93,13 +127,24 @@ try {
   assert.deepEqual(await evaluate(alpha,repaired,state),{cookie:'isolation-test=alpha',storage:'alpha'});
   assert.deepEqual(await evaluate(alpha,a2,state),{cookie:'isolation-test=alpha',storage:'alpha'});
   assert.equal((await placement(b)).space.id,b.herdr.space);
-  if (process.env.HERDR_BROWSER_TEST_SHOT_DIR) await exec(nativeBin('herdr-app'),['shot',`${process.env.HERDR_BROWSER_TEST_SHOT_DIR}/project.png`]);
+  const args = ['action', '--browser', repaired.browser, '--tab', String(repaired.tab), '--'];
+  const snapshot = await command(alpha, ...args, 'snapshot', '-i');
+  const button = snapshot.split('\n').find(line => line.includes('Test button'))?.match(/ref=(e\d+)/)?.[1];
+  assert.ok(button, snapshot);
+  await command(alpha, ...args, 'hover', '@' + button);
+  await command(alpha, ...args, 'click', '@' + button);
+  assert.equal(await evaluate(alpha,repaired,'document.body.dataset.clicked'), 'yes');
+  for (const other of [a, a2]) assert.equal(await evaluate(alpha,other,'document.body.dataset.clicked ?? null'), null);
+  console.log('PASS: snapshot references work on the selected page even with identical URLs in other tabs');
+  if (process.env.HERDR_BROWSER_TEST_SHOT_DIR && (await app('status')).tab === repaired.herdr.tab) await exec(nativeBin('herdr-app'),['shot',`${process.env.HERDR_BROWSER_TEST_SHOT_DIR}/project.png`]);
   await close(alpha,repaired);
   console.log('PASS: project spaces are independent of caller/focus, and misplaced hosts move back with their pages and cookies intact');
   const p = await open(alpha,true);
+  await verifyUserAgent(alpha,p);
+  console.log('PASS: regular and private pages send and expose the running Chromium user agent');
   assert.equal(p.herdr.space,a.herdr.space);
   assert.equal((await placement(p)).space.id,a.herdr.space);
-  if (process.env.HERDR_BROWSER_TEST_SHOT_DIR) await exec(nativeBin('herdr-app'),['shot',`${process.env.HERDR_BROWSER_TEST_SHOT_DIR}/private.png`]);
+  if (process.env.HERDR_BROWSER_TEST_SHOT_DIR && (await app('status')).tab === p.herdr.tab) await exec(nativeBin('herdr-app'),['shot',`${process.env.HERDR_BROWSER_TEST_SHOT_DIR}/private.png`]);
   const privateManifest = JSON.parse(fs.readFileSync(`${base}/sessions/${p.session}.json`));
   assert.deepEqual(await evaluate(alpha,p,state),{cookie:'',storage:null});
   await evaluate(alpha,p,`document.cookie='isolation-test=private; Path=/; Max-Age=86400';localStorage.setItem('isolation-test','private');true`);
@@ -140,9 +185,5 @@ try {
   }
   if (original.tab) await app('do','tab.select',JSON.stringify({id:original.tab}));
   server.close();
-  for(const project of [alpha,beta]) {
-    const profile = resolveProject(project,[],true);
-    fs.rmSync(`${base}/projects/${profile.id}`,{recursive:true,force:true});
-  }
   fs.rmSync(root,{recursive:true,force:true});
 }

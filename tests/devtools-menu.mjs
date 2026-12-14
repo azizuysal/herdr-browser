@@ -55,6 +55,13 @@ async function escape() {
 const menus = () => evaluate(`${findAll}(document, '[role="menu"]').filter(element => element.getBoundingClientRect().width).length`);
 try {
   await test('embedded DevTools overflow renders in-page, selects a panel, and dismisses on Escape', { timeout: 15000 }, async () => {
+    await call('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+    const deadline = Date.now() + 8000;
+    while (!await evaluate(`${findAll}(document, '#__pixel-devtools-dock').length`)) {
+      assert.ok(Date.now() < deadline, 'The embedded DevTools controls did not mount');
+      await settle();
+    }
+    await settle();
     assert.equal(await evaluate("import('./ui/legacy/legacy.js').then(ui => ui.ContextMenu.ContextMenu.useSoftMenu)"), true, 'The installed controls must enable in-page menus automatically');
     await escape();
     await evaluate(`window.__menuTestOriginal = InspectorFrontendHost.showContextMenuAtPoint;
@@ -89,5 +96,5 @@ try {
     assert.equal(await menus(), 0);
   });
 } finally {
-  socket.close();
+  try { await call('Emulation.clearDeviceMetricsOverride'); } finally { socket.close(); }
 }

@@ -3,6 +3,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const changes = [
+  ['import_electron9.app.setName("terminal-browser");', String.raw`import_electron9.app.setName("terminal-browser");
+import_electron9.app.userAgentFallback = import_electron9.app.userAgentFallback.replace(/ (?:terminal-browser|Electron)\/\S+/g, "");`],
   ['      configured.add(target);\n      target.registerPreloadScript', `      configured.add(target);
       target.cookies.on("changed", () => {
         void target.cookies.flushStore().catch((error) => {
@@ -26,9 +28,15 @@ export const changes = [
   ['    var mount = function(found) {\n      var dockHost = makeHost("__pixel-devtools-dock",', '    var mount = function(found) {\n      window.DevToolsAPI.setUseSoftMenu(true);\n      var dockHost = makeHost("__pixel-devtools-dock",'],
 ];
 
-export function patchBrowser(source) {
+export const cliChanges = [
+  ['    tabId: String(row.tabId ?? ""),', '    tabId: String(row.tabId ?? ""),\n    targetId: row.targetId,'],
+  ['  const match = matchTab(binary, session, agentTabs(binary, browser), tab);', `  const match = agentTabs(binary, browser).find((entry) => entry.targetId === tab.targetId);
+  if (!match) throw new Error("Cannot find the requested tab in agent-browser.");`],
+];
+
+export function patchBrowser(source, patches = changes) {
   let updated = source;
-  for (const [before, after] of changes) {
+  for (const [before, after] of patches) {
     if (updated.includes(after)) {
       if (updated.split(after).length !== 2) throw new Error('Duplicate browser patch.');
       continue;

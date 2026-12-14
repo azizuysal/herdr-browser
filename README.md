@@ -2,6 +2,8 @@
 
 A Chromium browser inside Herdr, with persistent project profiles, private test sessions, DevTools and page-element handoff to Codex or Claude Code.
 
+Regular and private sessions use the bundled Chromium version in their default user agent across websites. The user agent omits the Electron and terminal-browser labels.
+
 This repository contains two independently selectable gallery entries:
 
 | Entry | What it adds |
@@ -13,23 +15,17 @@ Both use the same runtime and installer. This is an independent integration buil
 
 ## Install
 
-The initial release supports **Apple Silicon macOS**. Install Herdr and its `hc` core first, plus Node.js 22 or newer, Xcode command-line tools and Rust 1.97.1 through rustup. The native patch is built locally, so installation needs a compiler and can take several minutes. No global packages or agent settings are installed by this script.
+Herdr Browser runs on macOS on Apple Silicon. Install Herdr and its `hc` core, Node.js 22 or newer, Xcode command-line tools and Rust 1.97.1 through rustup. The native patch builds locally and can take several minutes.
 
-Clone the repository, then install:
+Run the installer from the repository root.
 
 ```sh
-git clone https://github.com/azizuysal/herdr-browser.git
-cd herdr-browser
 ./install.sh
 ```
 
-To include the optional workspace layout:
+Add `--with-layout` to include the optional workspace layout. For an existing installation, follow the [upgrade instructions](#upgrade-from-010).
 
-```sh
-./install.sh --with-layout
-```
-
-The installer verifies pinned upstream archives, applies the JavaScript fixes, tests and builds the native patch, and then installs the runtime and mod. It leaves your layout selection, keybindings and existing browser profiles alone. It refuses to overwrite any existing runtime, launcher, mod or layout. Updating an earlier installation requires a separate migration; do not delete its profiles to make the installer proceed.
+The installer verifies the SHA-256 digests of the upstream runtime and source archives, applies the JavaScript fixes, tests and builds the native patch, and checks the signed browser bundle. A fresh install refuses to overwrite an existing runtime, launcher, mod or layout. It leaves your layout selection, keybindings and profiles alone.
 
 Default destinations:
 
@@ -39,15 +35,27 @@ Default destinations:
 - Mod: `~/.config/herdr-app/mods/herdr-browser/`
 - Optional layout: `~/.config/herdr-app/layouts/browser-workspace.json`
 
-Herdr loads the mod automatically. Use its **Browser** or **Private** button from a local project space. Select **browser-workspace** in the layout picker to use the optional arrangement. Its sidebar lists spaces and agents, and its main area shows the selected tab with any existing pane splits.
+Herdr loads mods installed in its active app home automatically. Use its **Browser** or **Private** button from a local project space. Select **browser-workspace** in the layout picker to use the optional arrangement. Its sidebar lists spaces and agents, and its main area shows the selected tab with any existing pane splits.
 
 Run `./install.sh --help` for separate installation directories and local archive options. The installer records the Node executable it used in the launcher; reinstall into a separate location if that executable moves.
+
+### Upgrade from 0.1.0
+
+Close every Herdr Browser tab, then run the following command from the updated checkout. For a custom runtime location, include the original `--prefix DIR`.
+
+```sh
+./install.sh --upgrade
+```
+
+This replaces the browser engine, launcher code and runtime lockfile. It saves the previous files in `backup-0.1.0` inside the runtime directory. Keep the old engine offline because it is affected by the [Electron certificate advisory](https://github.com/electron/electron/security/advisories/GHSA-jr5w-w6x2-84p9).
+
+The upgrade leaves project profiles, settings, mods and layouts in place. An independent repository that used a workspace profile may need a fresh sign-in. Its old cookies stay in the workspace profile.
 
 ## Project profiles
 
 Git repositories and their linked worktrees share one browser profile. Unrelated repositories use separate cookies, local storage and caches. A non-Git folder requires an explicit `--project` argument; the mod supplies the current folder for you. There is no global profile fallback and no import from other browsers.
 
-Optional `~/.config/herdr-browser/projects.json` groups related components:
+To share sign-ins across related repositories, list those repositories in `~/.config/herdr-browser/projects.json` and point their `context_group` to the shared project. Other Git repositories under the same parent folder keep their own profiles.
 
 ```json
 {
@@ -87,7 +95,9 @@ Stale bindings, shells, other projects and agents awaiting approval are rejected
 
 ## Runtime and verification
 
-`runtime-lock.json` pins Terminal Browser 0.15.3 and archive hashes. Herdr 0.1.14 is the integration baseline. The patches preserve project cookies, connect native agent handoff, align fractional-cell pointer coordinates and render DevTools menus inside the browser frame. The signed Electron application bundle is unchanged. Runtime telemetry, crash reporting, update checks and search suggestions are disabled by default.
+`runtime-lock.json` pins [Terminal Browser 0.19.0](https://github.com/zenbu-labs/terminal-browser/releases/tag/v0.19.0) and its source archive. The installer uses the upstream signed Electron 45.5.0 application with cookie encryption enabled. macOS may request access to the `terminal-browser Safe Storage` Keychain item.
+
+The patches preserve project cookies, connect native agent handoff, align pointer coordinates with the terminal grid and render DevTools menus inside the browser frame. Runtime telemetry, crash reporting, update checks and search suggestions are disabled by default.
 
 ```sh
 mise exec -- npm test
@@ -95,7 +105,7 @@ mise exec -- npm run check
 herdr-app check browser-mod/mods/herdr-browser
 ```
 
-The installer also runs the native grid-placement regression tests before building. `tests/live-isolation.mjs` and `tests/devtools-menu.mjs` exercise a separate installed runtime; their instructions are at the top of each file. They require native Herdr access and create only task-owned local test pages. Never substitute a shared user session for a disposable test browser.
+The installer also runs the native grid-placement regression tests before building. `tests/live-isolation.mjs` and `tests/devtools-menu.mjs` exercise a separate installed runtime; their instructions are at the top of each file. They require native Herdr access. The isolation suite uses disposable profiles and Chromium’s in-memory test Keychain. Never substitute a shared user session for a disposable test browser.
 
 ## Gallery
 

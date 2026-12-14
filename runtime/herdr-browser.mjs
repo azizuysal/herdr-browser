@@ -53,13 +53,18 @@ export function resolveProject(directory, projects, explicit = false) {
   const cwd = fs.realpathSync(directory);
   const git = spawnSync('git', ['-C', cwd, 'rev-parse', '--path-format=absolute', '--git-common-dir'], { encoding: 'utf8' });
   if (git.error) throw git.error;
-  const common = git.status === 0 ? fs.realpathSync(git.stdout.trim()) : null;
+  const common = git.status === 0 ? fs.realpathSync(git.stdout.replace(/\n$/, '')) : null;
+  const mainRoot = common && path.basename(common) === '.git' ? path.dirname(common) : null;
+  const checkout = common && path.resolve(cwd, run('git', ['-C', cwd, 'rev-parse', '--show-cdup']).trim());
   const registered = projects.find(item => common && item.git_common_dir === common)
-    ?? projects.filter(item => within(item.root, cwd)).sort((a, b) => b.root.length - a.root.length)[0];
+    ?? projects.filter(item => within(item.root, cwd) && (!checkout || within(checkout, item.root)))
+      .sort((a, b) => b.root.length - a.root.length)[0]
+    ?? projects.find(item => item.root === mainRoot);
   const group = registered && (projects.find(item => item.id === registered.context_group) ?? registered);
-  const root = group ? fs.realpathSync(group.root) : common ? path.dirname(common) : explicit ? cwd : null;
+  const root = group ? fs.realpathSync(group.root) : mainRoot ?? checkout ?? (explicit ? cwd : null);
   if (!root || root === home || root === '/') throw new Error('No project found. Use --project /absolute/project/folder; a global browser profile is never selected.');
-  return { id: createHash('sha256').update(root).digest('hex').slice(0, 20), root, label: group?.name ?? path.basename(root) };
+  const profileKey = common && !mainRoot && !group ? common : root;
+  return { id: createHash('sha256').update(profileKey).digest('hex').slice(0, 20), root, label: group?.name ?? path.basename(root) };
 }
 export function loadProjects(directory = configDir) {
   const config = optional(path.join(directory, 'projects.json'));
@@ -156,6 +161,8 @@ export function contextEnv(session) {
     XDG_RUNTIME_DIR: session.runtime, TERM: 'xterm-256color', TERM_PROGRAM: 'herdr-app',
   };
   delete env.GHOSTTY_RESOURCES_DIR;
+  // A direct terminal resume would bypass the project launcher and its private-session cleanup.
+  delete env.OSC7577_TOKEN;
   return env;
 }
 function prepare(session) {
@@ -314,7 +321,7 @@ async function host(id, url) {
     if (Date.now() > watcherDeadline) throw new Error('Browser cleanup service did not start.');
     await delay(100);
   }
-  const child = spawn(vendor, ['open', url, '--no-merge'], { env: contextEnv(session), stdio: 'inherit' });
+  const child = spawn(vendor, ['open', url], { env: contextEnv(session), stdio: 'inherit' });
   let ended = false, spawnError = null;
   const exit = new Promise(resolve => {
     child.on('error', error => { ended = true; spawnError = error; resolve({ error }); });

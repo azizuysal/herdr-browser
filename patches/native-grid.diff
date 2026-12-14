@@ -1,45 +1,38 @@
---- a/pixel/engine/crates/pixel-core/src/terminal.rs
-+++ b/pixel/engine/crates/pixel-core/src/terminal.rs
-@@ -293,6 +293,7 @@
-     frame_seq: u64,
-     payloads: Payloads,
+--- a/pixel/engine/crates/pixel-core/src/tree/layout.rs
++++ b/pixel/engine/crates/pixel-core/src/tree/layout.rs
+@@ -284,5 +284,5 @@
+         min_size: taffy::Size {
+             width: if !style.wrap && (input || (style.ellipsis.is_some() && style.min_width == Dimension::Auto)) {
+-                length(0.0)
++                length(0.0_f32)
+             } else {
+                 dimension(style.min_width)
+--- a/pixel/engine/crates/pixel-kitty/src/lib.rs
++++ b/pixel/engine/crates/pixel-kitty/src/lib.rs
+@@ -92,2 +92,3 @@
      wrapper: Wrapper,
 +    native_herdr: bool,
      image_id: u32,
-     placeholders: Option<(u32, u32)>,
-     placed_grid: Option<(u32, u32)>,
-@@ -511,6 +512,7 @@
-             wrapper,
-             crate::herdr::HerdrTarget::from_env(&env),
-         );
-+        terminal.native_herdr = native_herdr(&env);
-         terminal.kitty_keyboard = terminal.probe_kitty_keyboard()?;
-         if !terminal.kitty_keyboard {
-             terminal.io.out().write_all(b"\x1b[>4;2m")?;
-@@ -563,6 +565,7 @@
-             frame_seq: 0,
-             payloads: Payloads::default(),
+@@ -129,2 +130,6 @@
+ impl Kitty {
++    fn native_herdr(env: &dyn Vars) -> bool {
++        env.var("TERM_PROGRAM").as_deref() == Some("herdr-app")
++    }
++
+     pub fn new(tty: &mut dyn Tty, env: &dyn Vars) -> io::Result<Self> {
+@@ -136,2 +141,3 @@
+         let mut kitty = Self::blank(tty.output()?, tty.wrapper(), target);
++        kitty.native_herdr = Self::native_herdr(env);
+         kitty.forced_image_rate = forced_image_rate(env);
+@@ -191,2 +197,3 @@
              wrapper,
 +            native_herdr: false,
              image_id: frame_image_id(wrapper.relayed()),
-             placeholders: None,
-             placed_grid: None,
-@@ -1568,6 +1571,10 @@
- 
- static NEXT_TERMINAL_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
- 
-+
-+fn native_herdr(env: &SessionEnv) -> bool {
-+    env.var("TERM_PROGRAM").as_deref() == Some("herdr-app")
-+}
- 
- fn frame_image_id(relayed: bool) -> u32 {
-     if !relayed {
---- a/pixel/engine/crates/pixel-core/src/terminal/present/full.rs
-+++ b/pixel/engine/crates/pixel-core/src/terminal/present/full.rs
-@@ -25,16 +25,13 @@
+--- a/pixel/engine/crates/pixel-kitty/src/present/full.rs
++++ b/pixel/engine/crates/pixel-kitty/src/present/full.rs
+@@ -31,16 +31,13 @@
+                 web.forget_images(&mut self.patches.ids);
              }
-             self.placeholders = None;
          }
 -        let placement = if self.wrapper.relayed() {
 -            let (cols, rows) = self.grid_for(canvas);
@@ -55,9 +48,9 @@
 -        };
 +        }
          let transmit = self.transmit(canvas, placement);
-         match crate::profiler::span("kitty.handoff", || self.hand_off_frame(pixels))? {
+         match pixel_core::profiler::span("kitty.handoff", || self.hand_off_frame(pixels))? {
              Some((medium, name)) => {
-@@ -55,3 +52,34 @@
+@@ -61,3 +58,38 @@
          Ok(out.len() - start)
      }
  }
@@ -76,12 +69,16 @@
 +
 +    #[test]
 +    fn only_native_herdr_selects_the_herdr_placement() {
-+        let env = |program: &str| crate::terminal::SessionEnv::of_session(
-+            [("TERM_PROGRAM".to_owned(), program.to_owned())].into_iter().collect(),
-+        );
-+        assert!(crate::terminal::native_herdr(&env("herdr-app")));
-+        assert!(!crate::terminal::native_herdr(&env("ghostty")));
-+        assert!(!crate::terminal::native_herdr(&crate::terminal::SessionEnv::of_session(Default::default())));
++        struct Env(Option<&'static str>);
++        impl crate::Vars for Env {
++            fn var(&self, key: &str) -> Option<String> {
++                assert_eq!(key, "TERM_PROGRAM");
++                self.0.map(str::to_owned)
++            }
++        }
++        assert!(Kitty::native_herdr(&Env(Some("herdr-app"))));
++        assert!(!Kitty::native_herdr(&Env(Some("ghostty"))));
++        assert!(!Kitty::native_herdr(&Env(None)));
 +    }
 +
 +    #[test]

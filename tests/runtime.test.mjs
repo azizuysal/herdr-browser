@@ -22,6 +22,9 @@ test('project components and linked worktrees share the parent profile; unrelate
       { id: 'workspace', name: 'workspace', root: workspace, context_group: 'workspace' },
       { id: 'component', root: component, context_group: 'workspace', git_common_dir: `${component}/.git` },
     ];
+    const independent = path.join(workspace, 'independent');
+    git('init', independent);
+    assert.equal(resolveProject(independent, projects).root, independent);
     const parent = resolveProject(workspace, projects);
     assert.equal(resolveProject(component, projects).id, parent.id);
     assert.equal(resolveProject(worktree, projects).id, parent.id);
@@ -32,6 +35,26 @@ test('project components and linked worktrees share the parent profile; unrelate
     const spaces = [{ id: 'worktree-space', folder: unrelated, tabs: [{ terminals: [{ terminal: 'worker' }] }] }];
     const terminals = [{ address: 'worker', cwd: unrelated, foreground: { cwd: worktree } }];
     assert.equal(resolveSpace(parent, spaces, terminals, projects)?.id, 'worktree-space');
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('repositories with separate Git directories keep independent profiles across worktrees', () => {
+  const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'herdr-git-dirs-')));
+  const git = (...args) => execFileSync('git', args, { stdio: 'pipe' });
+  try {
+    const metadata = path.join(root, 'metadata');
+    fs.mkdirSync(metadata);
+    for (const name of ['alpha', 'beta']) {
+      git('init', '--separate-git-dir', path.join(metadata, name), path.join(root, name));
+    }
+    const alpha = path.join(root, 'alpha');
+    git('-C', alpha, '-c', 'user.name=Test', '-c', 'user.email=test@localhost', 'commit', '--allow-empty', '-m', 'test');
+    const worktree = path.join(root, 'worktree');
+    git('-C', alpha, 'worktree', 'add', '--detach', worktree);
+    const profile = resolveProject(alpha, []);
+    assert.equal(profile.root, alpha);
+    assert.notEqual(profile.id, resolveProject(path.join(root, 'beta'), []).id);
+    assert.equal(profile.id, resolveProject(worktree, []).id);
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
@@ -137,8 +160,15 @@ test('runtime directory must be private and cannot be a symlink', () => {
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
-test('session configuration survives a fresh browser environment', () => {
+test('a browser session keeps its project configuration without permitting direct terminal resume', t => {
+  const original = process.env.OSC7577_TOKEN;
+  t.after(() => {
+    if (original === undefined) delete process.env.OSC7577_TOKEN;
+    else process.env.OSC7577_TOKEN = original;
+  });
+  process.env.OSC7577_TOKEN = 'test-resume-token';
   const env = contextEnv({ storage: '/storage', runtime: '/runtime', configDir: '/custom/config' });
+  assert.equal(env.OSC7577_TOKEN, undefined);
   assert.equal(env.HERDR_BROWSER_CONFIG_DIR, '/custom/config');
   assert.equal(env.TERM_PROGRAM, 'herdr-app');
   assert.equal(env.TERMINAL_BROWSER_NO_TELEMETRY, '1');
