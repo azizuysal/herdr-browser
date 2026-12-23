@@ -62,8 +62,8 @@ export function installationPlan(options) {
   const settings = path.join(options.configDir, 'settings.json');
   if (exists(settings)) {
     const config = JSON.parse(fs.readFileSync(settings, 'utf8'));
-    if (config['render.presenter'] !== 'full' || config['render.transport'] !== 'inline') {
-      throw new Error('Existing browser settings must use render.presenter=full and render.transport=inline. No files changed.');
+    if (!['animation', 'full'].includes(config['render.presenter']) || config['render.transport'] !== 'inline') {
+      throw new Error('Existing browser settings must use render.presenter=animation or full and render.transport=inline. No files changed.');
     }
     for (const key of ['telemetry.usage', 'telemetry.crashReports', 'updates.check', 'search.suggestions']) {
       if (config[key] !== 'off') throw new Error(`Existing browser settings must set ${key}=off. No files changed.`);

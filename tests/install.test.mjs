@@ -76,6 +76,21 @@ test('an upgrade replaces the browser and launcher together and leaves profiles 
   assert.throws(() => installationPlan(options), /Only a Herdr Browser/);
 });
 
+test('the installer accepts the shipped inline frame-edit settings without rewriting them', t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'browser-render-test-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const options = parseOptions(['--config-dir', path.join(root, 'config')], root);
+  const defaults = fs.readFileSync(new URL('../runtime/settings.json', import.meta.url), 'utf8');
+  const config = JSON.parse(defaults);
+  assert.equal(config['render.presenter'], 'animation');
+  assert.equal(config['render.transport'], 'inline');
+  fs.mkdirSync(options.configDir);
+  const settings = path.join(options.configDir, 'settings.json');
+  fs.writeFileSync(settings, defaults);
+  installationPlan(options);
+  assert.equal(fs.readFileSync(settings, 'utf8'), defaults);
+});
+
 test('unsupported existing render settings stop installation without rewriting preferences', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'browser-settings-test-'));
   try {

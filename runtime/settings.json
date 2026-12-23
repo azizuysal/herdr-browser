@@ -3,6 +3,6 @@
   "telemetry.crashReports": "off",
   "updates.check": "off",
   "search.suggestions": "off",
-  "render.presenter": "full",
+  "render.presenter": "animation",
   "render.transport": "inline"
 }

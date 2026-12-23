@@ -23,7 +23,7 @@ Run the installer from the repository root.
 ./install.sh
 ```
 
-Add `--with-layout` to include the optional workspace layout. For an existing installation, follow the [upgrade instructions](#upgrade-from-010).
+Add `--with-layout` to include the optional workspace layout. If you already use Herdr Browser, follow the instructions for [0.1.1](#upgrade-from-011) or [0.1.0](#upgrade-from-010).
 
 The installer verifies the SHA-256 digests of the upstream runtime and source archives, applies the JavaScript fixes, tests and builds the native patch, and checks the signed browser bundle. A fresh install refuses to overwrite an existing runtime, launcher, mod or layout. It leaves your layout selection, keybindings and profiles alone.
 
@@ -39,6 +39,17 @@ Herdr loads mods installed in its active app home automatically. Use its **Brows
 
 Run `./install.sh --help` for separate installation directories and local archive options. The installer records the Node executable it used in the launcher; reinstall into a separate location if that executable moves.
 
+### Upgrade from 0.1.1
+
+Version 0.1.2 updates the image in place so the page stays visible when a cursor blinks or a loading indicator moves. New installations use this mode by default. On 0.1.1 only the settings need to change.
+
+1. Close all Herdr Browser tabs.
+2. In `~/.config/herdr-browser/settings.json`, set `"render.presenter"` to `"animation"` and keep `"render.transport"` set to `"inline"`. This template applies to new projects and private sessions.
+3. Apply the same two settings in each existing `~/.local/share/herdr-browser/projects/<project>/config/settings.json`. Keep the other settings intact.
+4. Reopen Herdr Browser.
+
+For custom installations, use the directories you chose with `--config-dir` and `--prefix`.
+
 ### Upgrade from 0.1.0
 
 Close every Herdr Browser tab, then run the following command from the updated checkout. For a custom runtime location, include the original `--prefix DIR`.
@@ -50,6 +61,8 @@ Close every Herdr Browser tab, then run the following command from the updated c
 This replaces the browser engine, launcher code and runtime lockfile. It saves the previous files in `backup-0.1.0` inside the runtime directory. Keep the old engine offline because it is affected by the [Electron certificate advisory](https://github.com/electron/electron/security/advisories/GHSA-jr5w-w6x2-84p9).
 
 The upgrade leaves project profiles, settings, mods and layouts in place. An independent repository that used a workspace profile may need a fresh sign-in. Its old cookies stay in the workspace profile.
+
+After the upgrade, follow the [display settings steps](#upgrade-from-011) to enable in-place updates for existing projects and new sessions.
 
 ## Project profiles
 
